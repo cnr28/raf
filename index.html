@@ -371,7 +371,7 @@ function load() {
         <h3>${esc(b.title)}</h3>
         <p class="author">${esc(b.author)}</p>
         <p class="meta"><span>${esc(b.genre)}</span><span>${b.year ?? "–"}</span><span>${b.pages ?? "–"} sayfa</span><span>★ ${b.rating ?? "–"}</span></p>
-        <div class="actions"><button class="del cm" type="button" data-title="${esc(b.title)}">Yorumlar</button><button class="del" type="button" data-id="${b.id}">Sil</button></div>
+        <div class="actions"><button class="del cm" type="button" data-title="${esc(b.title)}">Yorumlar</button><button class="del dev-only" type="button" data-id="${b.id}">Sil</button></div>
       </div>
     </article>`).join("")
     : `<div class="empty">Sonuç yok. Aramayı kısalt veya türü “Tüm türler” yap.</div>`;
