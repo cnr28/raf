@@ -395,7 +395,7 @@ $("grid").onclick = e => {
   const cm = e.target.closest(".cm");
   if (cm) { goComments(cm.dataset.title); return; }
   const btn = e.target.closest(".del");
-  if (!btn) return;
+  if (!btn || !document.body.classList.contains("dev")) return;
   db.run("DELETE FROM books WHERE id = ?", [Number(btn.dataset.id)]);
   save(); loadGenres(); load();
 };
