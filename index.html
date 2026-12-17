@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raf – SQL ile çalışan kitap kataloğu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700&family=Young+Serif&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+  :root {
+    --bg: #eef1f4;
+    --ink: #14213d;
+    --muted: #5b6577;
+    --line: #cfd6df;
+    --teal: #1f6f6b;
+    --mustard: #e0a526;
+    --paper: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Figtree", system-ui, sans-serif; line-height: 1.5;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px 64px; }
+  header { padding: 48px 0 24px; }
+  h1 {
+    font-family: "Young Serif", Georgia, serif; font-weight: 400;
+    font-size: clamp(3rem, 12vw, 6rem); line-height: .95; margin: 0 0 12px;
+    letter-spacing: -0.02em;
+  }
+  header p { max-width: 52ch; color: var(--muted); margin: 0; font-size: 1.05rem; }
+
+  .controls { display: grid; gap: 10px; grid-template-columns: 1fr; margin-top: 24px; }
+  @media (min-width: 720px) { .controls { grid-template-columns: 2fr 1fr 1fr; } }
+  input, select, textarea, button { font: inherit; color: inherit; }
+  input, select, textarea {
+    width: 100%; padding: 12px 14px; background: var(--paper);
+    border: 1.5px solid var(--line); border-radius: 6px;
+  }
+  input:focus-visible, select:focus-visible, textarea:focus-visible,
+  button:focus-visible, summary:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+
+  /* Sayfanın akılda kalan tek öğesi: çalışan SQL sorgusu */
+  .sqlbar {
+    margin: 20px 0 6px; padding: 14px 16px; background: var(--ink); color: #f4f6f9;
+    border-left: 6px solid var(--mustard); border-radius: 4px;
+    font: 0.9rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .sqlbar b { color: var(--mustard); font-weight: 500; }
+  #count { color: var(--muted); margin: 0 0 20px; }
+
+  #grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .book {
+    display: grid; grid-template-columns: 14px 1fr; background: var(--paper);
+    border: 1.5px solid var(--line); border-radius: 4px; overflow: hidden;
+  }
+  .spine { background: var(--c, var(--teal)); }
+  .body { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .book h3 { font-family: "Young Serif", Georgia, serif; font-weight: 400; font-size: 1.25rem; line-height: 1.2; margin: 0; }
+  .author { margin: 0; color: var(--muted); }
+  .meta { margin: 6px 0 0; font-size: .9rem; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .meta span:first-child { color: var(--teal); font-weight: 700; }
+  .del {
+    align-self: flex-start; margin-top: 8px; padding: 4px 10px; background: none;
+    border: 1.5px solid var(--line); border-radius: 4px; cursor: pointer; color: var(--muted);
+  }
+  .del:hover { border-color: var(--ink); color: var(--ink); }
+  .empty { grid-column: 1 / -1; padding: 28px; background: var(--paper); border: 1.5px dashed var(--line); border-radius: 4px; }
+
+  details { margin-top: 28px; background: var(--paper); border: 1.5px solid var(--line); border-radius: 6px; }
+  summary { cursor: pointer; padding: 14px 16px; font-weight: 700; }
+  .panel { padding: 0 16px 16px; display: grid; gap: 10px; }
+  .row { display: grid; gap: 10px; grid-template-columns: 1fr; }
+  @media (min-width: 720px) { .row { grid-template-columns: 1fr 1fr; } .row.three { grid-template-columns: 1fr 1fr 1fr; } }
+  .btn {
+    justify-self: start; padding: 10px 18px; background: var(--teal); color: #fff;
+    border: 0; border-radius: 6px; font-weight: 700; cursor: pointer;
+  }
+  .btn.ghost { background: none; color: var(--ink); border: 1.5px solid var(--line); }
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+  textarea { min-height: 110px; font: 0.9rem/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  .msg { margin: 0; color: var(--muted); min-height: 1.5em; }
+  .msg.err { color: #a32626; }
+  .out { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: .9rem; min-width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { background: var(--bg); }
+  footer { margin-top: 40px; color: var(--muted); font-size: .9rem; }
+  .dev-only { display: none; }
+  body.dev .dev-only { display: block; }
+  .community-only { display: none; }
+  body[data-tab="community"] .community-only { display: block; }
+  body[data-tab="community"] .books-only { display: none !important; }
+  .tabs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 22px; }
+  .tab { padding: 9px 16px; background: none; border: 1.5px solid var(--line); border-radius: 6px; cursor: pointer; font-weight: 700; }
+  .tab[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .spacer { flex: 1; }
+  .who { color: var(--muted); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .notice { padding: 16px; background: var(--paper); border: 1.5px dashed var(--mustard); border-radius: 6px; margin-bottom: 16px; }
+  .composer { display: grid; gap: 10px; background: var(--paper); border: 1.5px solid var(--line); border-radius: 6px; padding: 16px; margin-bottom: 18px; }
+  .post { background: var(--paper); border: 1.5px solid var(--line); border-radius: 4px; padding: 14px 16px; margin-bottom: 14px; }
+  .post .head { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; }
+  .chip { color: var(--teal); font-weight: 700; }
+  .when { color: var(--muted); font-size: .85rem; }
+  .post p.txt { margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+  .replies { margin-top: 10px; padding-left: 14px; border-left: 4px solid var(--mustard); display: grid; gap: 10px; }
+  .reply-row { display: flex; gap: 8px; margin-top: 10px; }
+  dialog { border: 1.5px solid var(--line); border-radius: 8px; padding: 20px; width: min(380px, calc(100% - 32px)); background: var(--paper); color: var(--ink); }
+  dialog::backdrop { background: rgba(20, 33, 61, .5); }
+  dialog .panel { padding: 0; }
+  dialog h2 { font-family: "Young Serif", Georgia, serif; font-weight: 400; margin: 0 0 12px; }
+  .linkish { background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline; cursor: pointer; justify-self: start; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body data-tab="books">
+<div class="wrap">
+  <header>
+    <h1>Raf</h1>
+    <p>Kitap kataloğu. Aradığın, süzdüğün ve sıraladığın her şey, tarayıcında çalışan bir SQLite veritabanına SQL sorgusu olarak gider.</p>
+    <nav class="tabs" aria-label="Bölümler">
+      <button class="tab" data-tab="books" aria-selected="true" type="button">Kitaplar</button>
+      <button class="tab" data-tab="community" aria-selected="false" type="button">Topluluk</button>
+      <span class="spacer"></span>
+      <span id="account" style="display:flex;gap:8px;align-items:center"></span>
+    </nav>
+    <div class="controls books-only">
+      <input id="q" type="search" placeholder="Kitap adı veya yazar ara" aria-label="Ara">
+      <select id="genre" aria-label="Tür"></select>
+      <select id="sort" aria-label="Sıralama">
+        <option value="title">Ada göre (A–Z)</option>
+        <option value="rating">Puana göre</option>
+        <option value="year">Yayın yılına göre</option>
+        <option value="pages">Sayfa sayısına göre</option>
+      </select>
+    </div>
+  </header>
+
+  <pre id="sql" class="sqlbar dev-only books-only" aria-live="polite">Veritabanı yükleniyor…</pre>
+  <p id="count" class="books-only"></p>
+  <div id="grid" class="books-only"></div>
+
+  <details id="addBox" class="books-only">
+    <summary>Kitap ekle</summary>
+    <div class="panel">
+      <div class="row">
+        <input id="a-title" placeholder="Kitap adı" aria-label="Kitap adı">
+        <input id="a-author" placeholder="Yazar" aria-label="Yazar">
+      </div>
+      <div class="row three">
+        <input id="a-genre" placeholder="Tür (ör. Roman)" aria-label="Tür">
+        <input id="a-year" type="number" placeholder="Yayın yılı" aria-label="Yayın yılı">
+        <input id="a-pages" type="number" placeholder="Sayfa sayısı" aria-label="Sayfa sayısı">
+      </div>
+      <div class="row">
+        <input id="a-rating" type="number" step="0.1" min="0" max="5" placeholder="Puan (0–5)" aria-label="Puan">
+      </div>
+      <button class="btn" id="addBtn" type="button">Kitabı ekle</button>
+      <p id="addMsg" class="msg"></p>
+    </div>
+  </details>
+
+  <details class="dev-only books-only">
+    <summary>SQL konsolu</summary>
+    <div class="panel">
+      <p class="msg">Tablo: <code>books(id, title, author, year, genre, pages, rating)</code></p>
+      <textarea id="console" spellcheck="false" aria-label="SQL sorgusu">SELECT genre AS tur, COUNT(*) AS kitap, ROUND(AVG(rating), 2) AS ortalama_puan
+FROM books
+GROUP BY genre
+ORDER BY ortalama_puan DESC;</textarea>
+      <div class="btns">
+        <button class="btn" id="runBtn" type="button">Sorguyu çalıştır</button>
+        <button class="btn ghost" id="resetBtn" type="button">Örnek verilere dön</button>
+      </div>
+      <p id="consoleMsg" class="msg"></p>
+      <div id="consoleOut" class="out"></div>
+    </div>
+  </details>
+
+  <section id="community" class="community-only">
+    <div id="cfgNotice" class="notice" hidden>
+      Topluluk bölümü henüz bağlanmadı. <code>index.html</code> içindeki <code>SUPABASE_URL</code> ve <code>SUPABASE_KEY</code> satırlarına Supabase proje bilgilerini yazman gerekiyor.
+    </div>
+    <div id="communityMain">
+      <div class="composer">
+        <div id="composerFields" hidden>
+          <div class="panel">
+            <select id="c-book" aria-label="Kitap"></select>
+            <textarea id="c-body" maxlength="1000" placeholder="Bu kitap hakkında ne düşünüyorsun?" aria-label="Yorumun"></textarea>
+            <button class="btn" id="c-send" type="button">Yorumu paylaş</button>
+            <p id="c-msg" class="msg"></p>
+          </div>
+        </div>
+        <div id="composerLogin">
+          <p class="msg">Yorum yazmak ve sohbete katılmak için giriş yapmalısın. Okumak için giriş gerekmez.</p>
+          <button class="btn" id="composerLoginBtn" type="button">Giriş yap / Kayıt ol</button>
+        </div>
+      </div>
+      <select id="c-filter" aria-label="Kitaba göre süz" style="margin-bottom:16px"></select>
+      <div id="feed" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <dialog id="authDlg">
+    <h2 id="authTitle">Giriş yap</h2>
+    <div class="panel">
+      <div id="a-user-wrap" hidden><input id="au-user" placeholder="Kullanıcı adı (3–20 karakter)" aria-label="Kullanıcı adı" autocomplete="username"></div>
+      <input id="au-email" type="email" placeholder="E-posta" aria-label="E-posta" autocomplete="email">
+      <input id="au-pass" type="password" placeholder="Şifre (en az 6 karakter)" aria-label="Şifre" autocomplete="current-password">
+      <p id="authMsg" class="msg"></p>
+      <div class="btns">
+        <button class="btn" id="authSubmit" type="button">Giriş yap</button>
+        <button class="btn ghost" id="authClose" type="button">Kapat</button>
+      </div>
+      <button class="linkish" id="authSwitch" type="button">Hesabın yok mu? Kayıt ol</button>
+    </div>
+  </dialog>
+
+  <footer>Sayfa sayıları ve puanlar örnek veridir. Eklediğin kitaplar yalnızca bu tarayıcıda saklanır.</footer>
+</div>
+
+<script>
+const SEED = [
+  ["Tutunamayanlar","Oğuz Atay",1971,"Türk Klasikleri",724,4.6],
+  ["Saatleri Ayarlama Enstitüsü","Ahmet Hamdi Tanpınar",1962,"Türk Klasikleri",408,4.4],
+  ["Huzur","Ahmet Hamdi Tanpınar",1949,"Türk Klasikleri",368,4.3],
+  ["İnce Memed","Yaşar Kemal",1955,"Türk Klasikleri",436,4.3],
+  ["Kürk Mantolu Madonna","Sabahattin Ali",1943,"Türk Klasikleri",160,4.4],
+  ["Suç ve Ceza","Fyodor Dostoyevski",1866,"Rus Klasikleri",687,4.5],
+  ["Yüzyıllık Yalnızlık","Gabriel García Márquez",1967,"Roman",417,4.4],
+  ["Şeker Portakalı","José Mauro de Vasconcelos",1968,"Roman",182,4.3],
+  ["Simyacı","Paulo Coelho",1988,"Roman",163,3.9],
+  ["Çalıkuşu","Reşat Nuri Güntekin",1922,"Türk Klasikleri",456,4.3],
+  ["Yaprak Dökümü","Reşat Nuri Güntekin",1930,"Türk Klasikleri",320,4.2],
+  ["Sinekli Bakkal","Halide Edib Adıvar",1936,"Türk Klasikleri",400,4.2],
+  ["Kuyucaklı Yusuf","Sabahattin Ali",1937,"Türk Klasikleri",200,4.3],
+  ["İçimizdeki Şeytan","Sabahattin Ali",1940,"Türk Klasikleri",240,4.3],
+  ["Aylak Adam","Yusuf Atılgan",1959,"Türk Klasikleri",176,4.2],
+  ["Mai ve Siyah","Halit Ziya Uşaklıgil",1897,"Türk Klasikleri",320,4.0],
+  ["Aşk-ı Memnu","Halit Ziya Uşaklıgil",1900,"Türk Klasikleri",480,4.3],
+  ["Araba Sevdası","Recaizade Mahmut Ekrem",1896,"Türk Klasikleri",200,3.8],
+  ["Anna Karenina","Lev Tolstoy",1877,"Rus Klasikleri",864,4.4],
+  ["Savaş ve Barış","Lev Tolstoy",1869,"Rus Klasikleri",1225,4.4],
+  ["İvan İlyiç'in Ölümü","Lev Tolstoy",1886,"Rus Klasikleri",96,4.3],
+  ["Karamazov Kardeşler","Fyodor Dostoyevski",1880,"Rus Klasikleri",824,4.6],
+  ["Budala","Fyodor Dostoyevski",1869,"Rus Klasikleri",656,4.4],
+  ["Yeraltından Notlar","Fyodor Dostoyevski",1864,"Rus Klasikleri",140,4.4],
+  ["Ölü Canlar","Nikolay Gogol",1842,"Rus Klasikleri",400,4.1],
+  ["Babalar ve Oğullar","İvan Turgenyev",1862,"Rus Klasikleri",256,4.1],
+  ["Oblomov","İvan Gonçarov",1859,"Rus Klasikleri",560,4.1],
+  ["Usta ile Margarita","Mihail Bulgakov",1967,"Rus Klasikleri",480,4.6],
+  ["Doktor Jivago","Boris Pasternak",1957,"Rus Klasikleri",592,4.2],
+  ["1984","George Orwell",1949,"Distopya",328,4.5],
+  ["Fahrenheit 451","Ray Bradbury",1953,"Distopya",249,4.2],
+  ["Cesur Yeni Dünya","Aldous Huxley",1932,"Distopya",311,4.1],
+  ["Dune","Frank Herbert",1965,"Bilim Kurgu",688,4.3],
+  ["Vakıf","Isaac Asimov",1951,"Bilim Kurgu",255,4.2],
+  ["Sapiens","Yuval Noah Harari",2011,"Tarih",443,4.4],
+  ["Nutuk","Mustafa Kemal Atatürk",1927,"Tarih",600,4.5],
+  ["Küçük Prens","Antoine de Saint-Exupéry",1943,"Çocuk",96,4.6],
+  ["Hobbit","J. R. R. Tolkien",1937,"Fantastik",310,4.5]
+];
+
+const SCHEMA = `
+CREATE TABLE books (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  title  TEXT NOT NULL,
+  author TEXT NOT NULL,
+  year   INTEGER,
+  genre  TEXT NOT NULL,
+  pages  INTEGER,
+  rating REAL
+);`;
+
+const STORE_KEY = "raf-db-v2";
+const ORDERS = {
+  title: "title COLLATE NOCASE ASC",
+  rating: "rating DESC, title ASC",
+  year: "year ASC",
+  pages: "pages DESC"
+};
+
+let SQL, db;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- Kalıcılık (localStorage) ---------- */
+function save() {
+  try {
+    const bytes = db.export();
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    localStorage.setItem(STORE_KEY, btoa(bin));
+  } catch (e) { /* depolama kapalıysa sessizce geç */ }
+}
+function restore() {
+  try {
+    const b64 = localStorage.getItem(STORE_KEY);
+    if (!b64) return null;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new SQL.Database(bytes);
+  } catch (e) { return null; }
+}
+function freshDb() {
+  const d = new SQL.Database();
+  d.run(SCHEMA);
+  const st = d.prepare("INSERT INTO books (title, author, year, genre, pages, rating) VALUES (?,?,?,?,?,?)");
+  SEED.forEach(r => st.run(r));
+  st.free();
+  return d;
+}
+
+/* ---------- Yardımcılar ---------- */
+function rows(sql, params = []) {
+  const st = db.prepare(sql);
+  st.bind(params);
+  const out = [];
+  while (st.step()) out.push(st.getAsObject());
+  st.free();
+  return out;
+}
+function genreColor(g) {
+  let h = 0;
+  for (const ch of g) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${h} 45% 38%)`;
+}
+function showSql(sql, params) {
+  let i = 0;
+  const filled = sql.replace(/\?/g, () => {
+    const v = params[i++];
+    return typeof v === "number" ? v : "'" + String(v).replace(/'/g, "''") + "'";
+  });
+  $("sql").innerHTML = esc(filled).replace(/\b(SELECT|FROM|WHERE|ORDER BY|AND|OR|LIKE|ASC|DESC|COLLATE NOCASE)\b/g, "<b>$1</b>");
+}
+
+/* ---------- Tür listesi (GROUP BY ile) ---------- */
+function loadGenres() {
+  const sel = $("genre");
+  const current = sel.value;
+  const list = rows("SELECT genre, COUNT(*) AS n FROM books GROUP BY genre ORDER BY genre");
+  const total = list.reduce((t, r) => t + r.n, 0);
+  sel.innerHTML = `<option value="">Tüm türler (${total})</option>` +
+    list.map(r => `<option value="${esc(r.genre)}">${esc(r.genre)} (${r.n})</option>`).join("");
+  sel.value = list.some(r => r.genre === current) ? current : "";
+  fillBookSelects();
+}
+
+/* ---------- Liste ---------- */
+function load() {
+  const q = $("q").value.trim(), g = $("genre").value, s = $("sort").value;
+  const where = [], params = [];
+  if (q) { where.push("(title LIKE ? OR author LIKE ?)"); params.push(`%${q}%`, `%${q}%`); }
+  if (g) { where.push("genre = ?"); params.push(g); }
+  const sql = "SELECT id, title, author, year, genre, pages, rating FROM books" +
+    (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY " + ORDERS[s];
+  showSql(sql, params);
+  const list = rows(sql, params);
+  $("count").textContent = list.length + " kitap bulundu";
+  $("grid").innerHTML = list.length ? list.map(b => `
+    <article class="book" style="--c:${genreColor(b.genre)}">
+      <div class="spine"></div>
+      <div class="body">
+        <h3>${esc(b.title)}</h3>
+        <p class="author">${esc(b.author)}</p>
+        <p class="meta"><span>${esc(b.genre)}</span><span>${b.year ?? "–"}</span><span>${b.pages ?? "–"} sayfa</span><span>★ ${b.rating ?? "–"}</span></p>
+        <div class="actions"><button class="del cm" type="button" data-title="${esc(b.title)}">Yorumlar</button><button class="del" type="button" data-id="${b.id}">Sil</button></div>
+      </div>
+    </article>`).join("")
+    : `<div class="empty">Sonuç yok. Aramayı kısalt veya türü “Tüm türler” yap.</div>`;
+}
+
+/* ---------- Ekle / sil ---------- */
+$("addBtn").onclick = () => {
+  const title = $("a-title").value.trim(), author = $("a-author").value.trim(), genre = $("a-genre").value.trim();
+  const msg = $("addMsg");
+  msg.className = "msg";
+  if (!title || !author || !genre) { msg.className = "msg err"; msg.textContent = "Kitap adı, yazar ve tür gerekli."; return; }
+  const num = id => $(id).value === "" ? null : Number($(id).value);
+  db.run("INSERT INTO books (title, author, year, genre, pages, rating) VALUES (?,?,?,?,?,?)",
+    [title, author, num("a-year"), genre, num("a-pages"), num("a-rating")]);
+  save();
+  ["a-title","a-author","a-genre","a-year","a-pages","a-rating"].forEach(id => $(id).value = "");
+  msg.textContent = "Eklendi: " + title;
+  loadGenres(); load();
+};
+$("grid").onclick = e => {
+  const cm = e.target.closest(".cm");
+  if (cm) { goComments(cm.dataset.title); return; }
+  const btn = e.target.closest(".del");
+  if (!btn) return;
+  db.run("DELETE FROM books WHERE id = ?", [Number(btn.dataset.id)]);
+  save(); loadGenres(); load();
+};
+
+/* ---------- SQL konsolu ---------- */
+$("runBtn").onclick = () => {
+  const msg = $("consoleMsg"), out = $("consoleOut");
+  msg.className = "msg"; out.innerHTML = "";
+  try {
+    const res = db.exec($("console").value);
+    if (!res.length) { msg.textContent = "Sorgu çalıştı. Değişiklikler: " + db.getRowsModified() + " satır."; }
+    else {
+      msg.textContent = res[res.length - 1].values.length + " satır döndü.";
+      const r = res[res.length - 1];
+      out.innerHTML = "<table><thead><tr>" + r.columns.map(c => `<th>${esc(c)}</th>`).join("") + "</tr></thead><tbody>" +
+        r.values.map(v => "<tr>" + v.map(c => `<td>${esc(c)}</td>`).join("") + "</tr>").join("") + "</tbody></table>";
+    }
+    save(); loadGenres(); load();
+  } catch (e) {
+    msg.className = "msg err";
+    msg.textContent = "Sorgu hatası: " + e.message;
+  }
+};
+$("resetBtn").onclick = () => {
+  if (!confirm("Tüm değişiklikler silinip örnek veriler geri yüklenecek. Devam edilsin mi?")) return;
+  db.close(); db = freshDb(); save();
+  $("consoleOut").innerHTML = ""; $("consoleMsg").textContent = "Örnek veriler geri yüklendi.";
+  loadGenres(); load();
+};
+
+["q","genre","sort"].forEach(id => $(id).addEventListener(id === "q" ? "input" : "change", load));
+
+/* ---------- Topluluk: Supabase (giriş + yorumlar + canlı sohbet) ---------- */
+const SUPABASE_URL = "https://abddxfmbnicgkfkyhukx.supabase.co/rest/v1/";
+const SUPABASE_KEY = "sb_publishable_bm-NW6xwI1ebDpd1ObSHSw_qs27mVsl";
+const sbReady = !SUPABASE_URL.startsWith("BURAYA") && typeof supabase !== "undefined";
+let sb = null, me = null, authMode = "login";
+
+function setTab(name) {
+  document.body.dataset.tab = name;
+  document.querySelectorAll(".tab[data-tab]").forEach(t => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
+}
+document.querySelectorAll(".tab[data-tab]").forEach(t => t.onclick = () => setTab(t.dataset.tab));
+
+function fillBookSelects() {
+  const titles = rows("SELECT DISTINCT title FROM books ORDER BY title COLLATE NOCASE").map(r => r.title);
+  const opts = titles.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+  const cb = $("c-book"), cf = $("c-filter"), vb = cb.value, vf = cf.value;
+  cb.innerHTML = opts;
+  cf.innerHTML = `<option value="">Tüm kitaplar</option>` + opts;
+  if (titles.includes(vb)) cb.value = vb;
+  if (titles.includes(vf)) cf.value = vf;
+}
+function goComments(title) {
+  $("c-filter").value = title; $("c-book").value = title;
+  setTab("community");
+  if (sb) loadFeed();
+}
+const userName = u => u?.user_metadata?.username || (u?.email || "").split("@")[0];
+
+function renderAccount() {
+  const box = $("account");
+  if (!sbReady) { box.innerHTML = ""; return; }
+  box.innerHTML = me
+    ? `<span class="who">${esc(userName(me))}</span><button class="tab" id="logoutBtn" type="button">Çıkış</button>`
+    : `<button class="tab" id="loginBtn" type="button">Giriş yap</button>`;
+  $("composerFields").hidden = !me;
+  $("composerLogin").hidden = !!me;
+}
+function setUser(u) { me = u || null; renderAccount(); if (sb) loadFeed(); }
+
+$("account").onclick = async e => {
+  if (e.target.id === "loginBtn") openAuth("login");
+  if (e.target.id === "logoutBtn") await sb.auth.signOut();
+};
+$("composerLoginBtn").onclick = () => { if (sbReady) openAuth("login"); else alert("Önce Supabase bilgilerini index.html içine yazmalısın."); };
+
+function setAuthMode(m) {
+  authMode = m;
+  $("authTitle").textContent = m === "login" ? "Giriş yap" : "Hesap oluştur";
+  $("a-user-wrap").hidden = m === "login";
+  $("authSubmit").textContent = m === "login" ? "Giriş yap" : "Kayıt ol";
+  $("authSwitch").textContent = m === "login" ? "Hesabın yok mu? Kayıt ol" : "Zaten hesabın var mı? Giriş yap";
+  $("authMsg").textContent = "";
+}
+function openAuth(m) { setAuthMode(m); $("authDlg").showModal(); }
+$("authSwitch").onclick = () => setAuthMode(authMode === "login" ? "signup" : "login");
+$("authClose").onclick = () => $("authDlg").close();
+
+function trAuthError(m) {
+  if (/invalid login/i.test(m)) return "E-posta veya şifre hatalı.";
+  if (/already registered/i.test(m)) return "Bu e-posta zaten kayıtlı.";
+  if (/database error/i.test(m)) return "Bu kullanıcı adı alınmış olabilir. Başka bir ad dene.";
+  if (/not confirmed/i.test(m)) return "Önce e-postana gelen doğrulama bağlantısına tıkla.";
+  return m;
+}
+$("authSubmit").onclick = async () => {
+  const email = $("au-email").value.trim(), pass = $("au-pass").value, msg = $("authMsg");
+  const fail = t => { msg.className = "msg err"; msg.textContent = t; };
+  msg.className = "msg";
+  if (!email || pass.length < 6) return fail("E-posta ve en az 6 karakterli bir şifre gerekli.");
+  if (authMode === "signup") {
+    const username = $("au-user").value.trim();
+    if (!/^[\wğüşıöçĞÜŞİÖÇ]{3,20}$/.test(username)) return fail("Kullanıcı adı 3–20 karakter olmalı (harf, rakam, _).");
+    const { data, error } = await sb.auth.signUp({ email, password: pass, options: { data: { username } } });
+    if (error) return fail(trAuthError(error.message));
+    if (!data.session) { msg.textContent = "Kayıt alındı. E-postana gelen bağlantıyla hesabını doğrula, sonra giriş yap."; return; }
+  } else {
+    const { error } = await sb.auth.signInWithPassword({ email, password: pass });
+    if (error) return fail(trAuthError(error.message));
+  }
+  $("au-pass").value = "";
+  $("authDlg").close();
+};
+
+/* ---- Yorumlar ve yanıtlar ---- */
+async function loadFeed() {
+  const feed = $("feed");
+  const drafts = {};
+  document.querySelectorAll(".reply-in").forEach(i => { if (i.value) drafts[i.dataset.id] = i.value; });
+  const active = document.activeElement?.classList?.contains("reply-in") ? document.activeElement.dataset.id : null;
+
+  let q = sb.from("comments")
+    .select("id, book_title, body, parent_id, created_at, user_id, profiles(username)")
+    .order("created_at", { ascending: true }).limit(500);
+  const f = $("c-filter").value;
+  if (f) q = q.eq("book_title", f);
+  const { data, error } = await q;
+  if (error) { feed.innerHTML = `<div class="empty">Yorumlar yüklenemedi: ${esc(error.message)}</div>`; return; }
+
+  const replies = {};
+  data.filter(c => c.parent_id).forEach(c => (replies[c.parent_id] ||= []).push(c));
+  const tops = data.filter(c => !c.parent_id).reverse();
+  const when = c => new Date(c.created_at).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
+  const delBtn = c => me && me.id === c.user_id ? `<button class="linkish" data-del="${c.id}" type="button">Sil</button>` : "";
+
+  feed.innerHTML = tops.length ? tops.map(c => `
+    <article class="post">
+      <div class="head"><strong>${esc(c.profiles?.username || "?")}</strong><span class="chip">${esc(c.book_title)}</span><span class="when">${when(c)}</span>${delBtn(c)}</div>
+      <p class="txt">${esc(c.body)}</p>
+      ${(replies[c.id] || []).length ? `<div class="replies">${replies[c.id].map(r => `
+        <div><div class="head"><strong>${esc(r.profiles?.username || "?")}</strong><span class="when">${when(r)}</span>${delBtn(r)}</div>
+        <p class="txt">${esc(r.body)}</p></div>`).join("")}</div>` : ""}
+      ${me ? `<div class="reply-row"><input class="reply-in" data-id="${c.id}" maxlength="1000" placeholder="Yanıt yaz" aria-label="Yanıt"><button class="btn ghost" data-reply="${c.id}" type="button">Yanıtla</button></div>` : ""}
+    </article>`).join("")
+    : `<div class="empty">Henüz yorum yok. İlk yorumu sen yaz.</div>`;
+
+  document.querySelectorAll(".reply-in").forEach(i => { if (drafts[i.dataset.id]) i.value = drafts[i.dataset.id]; });
+  if (active) feed.querySelector(`.reply-in[data-id="${active}"]`)?.focus();
+}
+
+async function sendReply(id) {
+  const input = document.querySelector(`.reply-in[data-id="${id}"]`);
+  const body = input.value.trim();
+  if (!body || !me) return;
+  const parent = (await sb.from("comments").select("book_title").eq("id", id).single()).data;
+  if (!parent) return;
+  const { error } = await sb.from("comments").insert({ user_id: me.id, book_title: parent.book_title, body, parent_id: Number(id) });
+  if (error) { alert("Yanıt gönderilemedi: " + error.message); return; }
+  input.value = "";
+  loadFeed();
+}
+$("feed").onclick = async e => {
+  const r = e.target.closest("[data-reply]");
+  if (r) return sendReply(r.dataset.reply);
+  const d = e.target.closest("[data-del]");
+  if (d && confirm("Bu yorum silinsin mi? Altındaki yanıtlar da silinir.")) {
+    const { error } = await sb.from("comments").delete().eq("id", Number(d.dataset.del));
+    if (error) alert("Silinemedi: " + error.message);
+    loadFeed();
+  }
+};
+$("feed").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.classList.contains("reply-in")) sendReply(e.target.dataset.id);
+});
+$("c-send").onclick = async () => {
+  const body = $("c-body").value.trim(), msg = $("c-msg");
+  msg.className = "msg";
+  if (!body) { msg.className = "msg err"; msg.textContent = "Yorum boş olamaz."; return; }
+  const { error } = await sb.from("comments").insert({ user_id: me.id, book_title: $("c-book").value, body });
+  if (error) { msg.className = "msg err"; msg.textContent = "Gönderilemedi: " + error.message; return; }
+  $("c-body").value = ""; msg.textContent = "Paylaşıldı.";
+  loadFeed();
+};
+$("c-filter").onchange = () => { if (sb) loadFeed(); };
+
+function initCommunity() {
+  if (!sbReady) {
+    $("cfgNotice").hidden = false;
+    $("communityMain").hidden = true;
+    return;
+  }
+  sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  sb.auth.getSession().then(({ data }) => setUser(data.session?.user));
+  sb.auth.onAuthStateChange((_e, session) => setUser(session?.user));
+  sb.channel("comments-live")
+    .on("postgres_changes", { event: "*", schema: "public", table: "comments" }, () => loadFeed())
+    .subscribe();
+  renderAccount();
+  loadFeed();
+}
+
+/* ---------- Geliştirici modu: adresin sonuna ?gelistirici ---------- */
+if (new URLSearchParams(location.search).has("gelistirici")) document.body.classList.add("dev");
+
+/* ---------- Başlat ---------- */
+initSqlJs({ locateFile: f => "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/" + f })
+  .then(S => {
+    SQL = S;
+    db = restore() || freshDb();
+    save(); loadGenres(); load();
+    initCommunity();
+  })
+  .catch(() => {
+    $("sql").textContent = "Veritabanı yüklenemedi. İnternet bağlantını kontrol edip sayfayı yenile.";
+  });
+</script>
+</body>
+</html>
