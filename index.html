@@ -429,7 +429,7 @@ $("resetBtn").onclick = () => {
 ["q","genre","sort"].forEach(id => $(id).addEventListener(id === "q" ? "input" : "change", load));
 
 /* ---------- Topluluk: Supabase (giriş + yorumlar + canlı sohbet) ---------- */
-const SUPABASE_URL = "https://abddxfmbnicgkfkyhukx.supabase.co/rest/v1/";
+const SUPABASE_URL = "https://abddxfmbnicgkfkyhukx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_bm-NW6xwI1ebDpd1ObSHSw_qs27mVsl";
 const sbReady = !SUPABASE_URL.startsWith("BURAYA") && typeof supabase !== "undefined";
 let sb = null, me = null, authMode = "login";
