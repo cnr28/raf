@@ -91,6 +91,7 @@
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   th { background: var(--bg); }
   footer { margin-top: 40px; color: var(--muted); font-size: .9rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .dev-only { display: none; }
   body.dev .dev-only { display: block; }
   .community-only { display: none; }
@@ -98,7 +99,7 @@
   body[data-tab="community"] .books-only { display: none !important; }
   .tabs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 22px; }
   .tab { padding: 9px 16px; background: none; border: 1.5px solid var(--line); border-radius: 6px; cursor: pointer; font-weight: 700; }
-  .tab[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tab[aria-current="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
   .spacer { flex: 1; }
   .who { color: var(--muted); }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -125,8 +126,8 @@
     <h1>Raf</h1>
     <p>Kitap kataloğu. Aradığın, süzdüğün ve sıraladığın her şey, tarayıcında çalışan bir SQLite veritabanına SQL sorgusu olarak gider.</p>
     <nav class="tabs" aria-label="Bölümler">
-      <button class="tab" data-tab="books" aria-selected="true" type="button">Kitaplar</button>
-      <button class="tab" data-tab="community" aria-selected="false" type="button">Topluluk</button>
+      <button class="tab" data-tab="books" aria-current="true" type="button">Kitaplar</button>
+      <button class="tab" data-tab="community" type="button">Topluluk</button>
       <span class="spacer"></span>
       <span id="account" style="display:flex;gap:8px;align-items:center"></span>
     </nav>
@@ -142,6 +143,7 @@
     </div>
   </header>
 
+  <main>
   <pre id="sql" class="sqlbar dev-only books-only" aria-live="polite">Veritabanı yükleniyor…</pre>
   <p id="count" class="books-only"></p>
   <div id="grid" class="books-only"></div>
@@ -184,6 +186,7 @@ ORDER BY ortalama_puan DESC;</textarea>
   </details>
 
   <section id="community" class="community-only">
+    <h2 class="sr-only">Topluluk: yorumlar ve sohbet</h2>
     <div id="cfgNotice" class="notice" hidden>
       Topluluk bölümü henüz bağlanmadı. <code>index.html</code> içindeki <code>SUPABASE_URL</code> ve <code>SUPABASE_KEY</code> satırlarına Supabase proje bilgilerini yazman gerekiyor.
     </div>
@@ -221,6 +224,8 @@ ORDER BY ortalama_puan DESC;</textarea>
       <button class="linkish" id="authSwitch" type="button">Hesabın yok mu? Kayıt ol</button>
     </div>
   </dialog>
+
+  </main>
 
   <footer>Sayfa sayıları ve puanlar örnek veridir. Eklediğin kitaplar yalnızca bu tarayıcıda saklanır.</footer>
 </div>
@@ -436,7 +441,9 @@ let sb = null, me = null, authMode = "login";
 
 function setTab(name) {
   document.body.dataset.tab = name;
-  document.querySelectorAll(".tab[data-tab]").forEach(t => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
+  document.querySelectorAll(".tab[data-tab]").forEach(t => {
+    if (t.dataset.tab === name) t.setAttribute("aria-current", "true"); else t.removeAttribute("aria-current");
+  });
 }
 document.querySelectorAll(".tab[data-tab]").forEach(t => t.onclick = () => setTab(t.dataset.tab));
 
@@ -588,7 +595,7 @@ function initCommunity() {
     $("communityMain").hidden = true;
     return;
   }
-  sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  sb = supabase.createClient(SUPABASE_URL.trim().replace(/(\.supabase\.co).*$/, "$1"), SUPABASE_KEY.trim());
   sb.auth.getSession().then(({ data }) => setUser(data.session?.user));
   sb.auth.onAuthStateChange((_e, session) => setUser(session?.user));
   sb.channel("comments-live")
